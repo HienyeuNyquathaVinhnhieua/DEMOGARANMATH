@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<!-- 'lang="vi"' xác định ngôn ngữ của trang web là Tiếng Việt. -->
+<html lang="vi">
+<head>
+    <!-- Xác định bộ mã ký tự là UTF-8, hỗ trợ hiển thị tiếng Việt có dấu. -->
+    <meta charset="UTF-8">
+    
+    <!-- Thiết lập viewport để trang web hiển thị tốt trên các thiết bị khác nhau (responsive). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <!-- Tiêu đề của trang web sẽ hiển thị trên tab của trình duyệt. -->
+    <title>Trích xuất Dữ liệu từ GeoGebra và Chuyển đổi sang Three.js</title>
+
+    <!-- --- CÁC THƯ VIỆN BÊN NGOÀI --- -->
+    
+    <!-- 1. Tải Tailwind CSS: Một framework CSS giúp tạo giao diện đẹp nhanh chóng bằng các class có sẵn. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. Tải API của GeoGebra: Cần thiết để nhúng và tương tác với bảng vẽ GeoGebra. -->
+    <script src="https://www.geogebra.org/apps/deployggb.js"></script>
+    
+    <!-- 3. Tải thư viện Three.js: Thư viện chính để vẽ và hiển thị đồ họa 3D trong trình duyệt. -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <!-- 4. Tải OrbitControls: Một phần mở rộng của Three.js cho phép dùng chuột để xoay, thu phóng camera. -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <!-- Thẻ <style> chứa các CSS tùy chỉnh, không thuộc Tailwind CSS. -->
+    <style>
+        /* Thiết lập font chữ mặc định cho toàn bộ trang và hiệu ứng cuộn mượt mà. */
+        body {
+            font-family: 'Inter', sans-serif; /* Sử dụng font Inter cho dễ đọc */
+            scroll-behavior: smooth;
+        }
+
+        /* Định dạng cho các khung chứa bảng vẽ (GeoGebra và Three.js). */
+        #ggb-element, #threejs-canvas-container {
+            border: 1px solid #d1d5db;   /* Thêm viền màu xám nhạt */
+            border-radius: 0.5rem;       /* Bo tròn các góc */
+            overflow: hidden;            /* Ẩn các phần tử con bị tràn ra ngoài viền */
+            position: relative;          /* Cần thiết để định vị các nhãn tên điểm bên trong */
+        }
+
+        /* Đảm bảo canvas của Three.js hiển thị như một khối và không có lề mặc định. */
+        #threejs-canvas-container canvas {
+            display: block;
+        }
+
+        /* Định dạng cho các nhãn tên điểm trong khung vẽ Three.js (ví dụ: A, B, S). */
+        .threejs-label {
+            position: absolute;          /* Định vị tuyệt đối so với khung chứa */
+            color: black;                /* Màu chữ đen */
+            background-color: rgba(255, 255, 255, 0.75); /* Nền trắng hơi trong suốt */
+            padding: 2px 5px;            /* Khoảng đệm bên trong nhãn */
+            border-radius: 3px;          /* Bo góc nhãn */
+            font-size: 14px;             /* Cỡ chữ */
+            font-weight: 500;            /* Độ đậm của chữ */
+            pointer-events: none;        /* Giúp chuột có thể click xuyên qua nhãn */
+            transform: translate(-50%, -130%); /* Dịch chuyển nhãn lên trên và ra giữa điểm */
+            white-space: nowrap;         /* Ngăn không cho tên điểm bị xuống dòng */
+        }
+    </style>
+    
+    <!-- Tải font Inter từ Google Fonts để giao diện trông hiện đại hơn. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<!-- Bắt đầu phần thân của trang web, với nền màu xám nhạt và chữ màu xám đậm. -->
+<body class="bg-gray-50 text-gray-800">
+
+    <!-- Thẻ div này là container chính, căn giữa nội dung và có khoảng đệm. -->
+    <div class="container mx-auto p-4 md:p-8">
+        
+        <!-- Phần tiêu đề của trang web. -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-blue-600">Công Cụ GeoGebra 3D sang Three.js</h1>
+            <p class="mt-2 text-lg text-gray-600">Vẽ hình học 3D bằng công cụ hoặc dùng AI, xuất JSON, và trực quan hóa trong Three.js.</p>
+        </header>
+
+        <!-- Phần nội dung chính, các mục được sắp xếp theo chiều dọc. -->
+        <main class="flex flex-col gap-8">
+            
+            <!-- Mục 1: Bảng vẽ GeoGebra -->
+            <div class="flex flex-col">
+                <h2 class="text-xl font-semibold mb-4 text-center">1. Bảng Vẽ GeoGebra</h2>
+                <!-- Đây là nơi GeoGebra sẽ được "tiêm" vào. Nó có chiều cao 500px. -->
+                <div id="ggb-element" class="w-full h-[500px] shadow-lg"></div>
+            </div>
+
+            <!-- Mục 2: Khu vực điều khiển và hiển thị dữ liệu -->
+            <div class="flex flex-col">
+                <h2 class="text-xl font-semibold mb-4 text-center">2. Dữ Liệu và Điều Khiển</h2>
+                <div class="bg-white p-6 rounded-lg shadow-lg border border-gray-200">
+                    
+                    <!-- Chức năng vẽ bằng AI -->
+                    <div class="mb-6">
+                        <label for="ai-prompt-input" class="block text-lg font-semibold text-gray-700 mb-2">Vẽ bằng AI (Gemini)</label>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <input type="text" id="ai-prompt-input" placeholder="Ví dụ: vẽ hình chóp đáy tam giác đều cạnh 4, chiều cao 5"
+                                   class="flex-grow p-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-teal-500 focus:border-teal-500">
+                            <button id="ai-draw-button"
+                                    class="px-6 py-3 font-semibold text-white bg-teal-500 rounded-md shadow-sm hover:bg-teal-600 transition-all duration-300 ease-in-out disabled:bg-teal-300 disabled:cursor-not-allowed">
+                                ✨ AI Vẽ Hình
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Các nút điều khiển thủ công -->
+                    <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 mb-4">
+                         <button id="drawPyramidButton" class="w-full px-4 py-3 font-semibold text-white bg-indigo-400 rounded-md shadow-sm cursor-not-allowed transition-all duration-300 ease-in-out" disabled>
+                             Vẽ Hình Chóp Mẫu
+                         </button>
+                         <button id="exportButton" class="w-full px-4 py-3 font-semibold text-white bg-blue-400 rounded-md shadow-sm cursor-not-allowed transition-all duration-300 ease-in-out" disabled>
+                             Đang tải GeoGebra...
+                         </button>
+                         <button id="analyze-button" class="w-full px-4 py-3 font-semibold text-white bg-orange-400 rounded-md shadow-sm cursor-not-allowed transition-all duration-300 ease-in-out" disabled>
+                            ✨ Phân Tích Hình Học
+                         </button>
+                         <button id="renderButton" class="w-full px-4 py-3 font-semibold text-white bg-green-400 rounded-md shadow-sm cursor-not-allowed transition-all duration-300 ease-in-out" disabled>
+                             Chuyển sang Three.js
+                         </button>
+                         <button id="toggleAxesButton" class="w-full px-4 py-3 font-semibold text-white bg-gray-400 rounded-md shadow-sm cursor-not-allowed transition-all duration-300 ease-in-out" disabled>
+                             Bật/Tắt Trục Tọa Độ
+                         </button>
+                    </div>
+
+                    <!-- Khung văn bản để hiển thị dữ liệu JSON được xuất ra. -->
+                    <textarea id="jsonDataOutput"
+                              class="w-full h-[250px] p-3 font-mono text-sm text-gray-700 bg-gray-100 border border-gray-300 rounded-md resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                              readonly
+                              placeholder="Dữ liệu JSON sẽ xuất hiện ở đây..."></textarea>
+                </div>
+            </div>
+
+            <!-- Mục 3: Khung hiển thị kết quả 3D từ Three.js -->
+            <div class="flex flex-col">
+                 <h2 class="text-xl font-semibold mb-4 text-center">3. Kết Quả Three.js</h2>
+                 <div id="threejs-canvas-container" class="w-full h-[500px] shadow-lg bg-white flex justify-center items-center">
+                     <!-- Dòng chữ này sẽ hiển thị lúc đầu và biến mất khi mô hình 3D được vẽ. -->
+                     <p id="threejs-placeholder" class="text-gray-500">Mô hình 3D sẽ hiển thị ở đây sau khi chuyển đổi.</p>
+                 </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Bắt đầu phần mã JavaScript -->
+    <script>
+        // --- PHẦN 0: CẤU HÌNH VÀ BIẾN TOÀN CỤC ---
+        // Biến này chứa API Key của bạn từ Google AI Studio để sử dụng mô hình Gemini.
+        // QUAN TRỌNG: Hãy thay thế chuỗi rỗng bằng API Key của chính bạn.
+        const GEMINI_API_KEY = ""; 
+        
+        // 'ggbApi' sẽ lưu trữ đối tượng API của GeoGebra sau khi nó được tải xong.
+        let ggbApi = null;
+        
+        // Các biến toàn cục cho Three.js, sẽ được khởi tạo sau.
+        let scene, camera, renderer, controls, axesHelper;
+
+        // --- PHẦN 1: KHỞI TẠO GEOGEBRA ---
+        
+        // 'params' là một đối tượng chứa các cài đặt để khởi tạo bảng vẽ GeoGebra.
+        const params = {
+            "appName": "3d", // Yêu cầu GeoGebra tải giao diện 3D.
+            "width": 800, "height": 600, // Kích thước ban đầu (sẽ được CSS ghi đè).
+            "showToolBar": true, // Hiển thị thanh công cụ vẽ.
+            "showAlgebraInput": true, // Hiển thị ô nhập lệnh.
+            "showMenuBar": true, // Hiển thị thanh menu.
+            "language": "vi", // Đặt ngôn ngữ là Tiếng Việt.
+            "useBrowserForJS": true,
+            // 'appletOnLoad' là một hàm sẽ tự động được gọi ngay sau khi GeoGebra tải xong.
+            "appletOnLoad": function(api) {
+                console.log("Bảng vẽ GeoGebra đã tải thành công!");
+                ggbApi = api; // Lưu API vào biến toàn cục để sử dụng ở nơi khác.
+                
+                // --- Kích hoạt các nút bấm sau khi GeoGebra sẵn sàng ---
+                const exportButton = document.getElementById('exportButton');
+                const drawPyramidButton = document.getElementById('drawPyramidButton');
+
+                exportButton.disabled = false; // Bỏ vô hiệu hóa nút.
+                exportButton.textContent = 'Xuất Dữ Liệu Hình Học'; // Đổi lại văn bản.
+                exportButton.classList.remove('bg-blue-400', 'cursor-not-allowed'); // Xóa class CSS cũ.
+                exportButton.classList.add('bg-blue-600', 'hover:bg-blue-700'); // Thêm class CSS mới.
+
+                drawPyramidButton.disabled = false;
+                drawPyramidButton.classList.remove('bg-indigo-400', 'cursor-not-allowed');
+                drawPyramidButton.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+                
+                document.getElementById('ai-draw-button').disabled = false;
+                
+                // Hàm này sẽ được gọi mỗi khi một đối tượng MỚI được thêm vào GeoGebra.
+                function setDefaultStyles(objName) {
+                    const objType = ggbApi.getObjectType(objName); // Lấy loại của đối tượng (point, segment, polygon,...)
+                    if (objType === 'segment') {
+                        ggbApi.setColor(objName, 0, 0, 0); // Đặt màu đen cho đoạn thẳng.
+                        ggbApi.setLineThickness(objName, 2); // Đặt độ dày nét vẽ.
+                    } else if (objType === 'polygon') {
+                        ggbApi.setFilling(objName, 0.1); // Đặt độ trong suốt cho mặt đa giác.
+                    } else if (objType === 'point') {
+                        ggbApi.setPointSize(objName, 2); // Đặt kích thước điểm.
+                    }
+                }
+                // Đăng ký hàm `setDefaultStyles` để GeoGebra tự động gọi nó khi có đối tượng mới.
+                ggbApi.registerAddListener(setDefaultStyles);
+            }
+        };
+
+        // Tạo một đối tượng GeoGebra mới với các tham số đã định nghĩa.
+        const applet = new GGBApplet(params, true);
+        
+        // Lắng nghe sự kiện 'load' của cửa sổ. Khi trang web tải xong, hàm này sẽ được gọi.
+        // Nó sẽ "tiêm" (inject) bảng vẽ GeoGebra vào thẻ div có id="ggb-element".
+        window.addEventListener("load", () => applet.inject('ggb-element'));
+
+        // --- PHẦN 2: LOGIC XỬ LÝ NÚT BẤM VÀ DỮ LIỆU ---
+        
+        // Lấy các phần tử trên trang HTML bằng ID của chúng và gán vào các biến.
+        const exportButton = document.getElementById('exportButton');
+        const renderButton = document.getElementById('renderButton');
+        const jsonDataOutput = document.getElementById('jsonDataOutput');
+        const drawPyramidButton = document.getElementById('drawPyramidButton');
+        const aiDrawButton = document.getElementById('ai-draw-button');
+        const aiPromptInput = document.getElementById('ai-prompt-input');
+        const analyzeButton = document.getElementById('analyze-button');
+
+        // Hàm để xóa tất cả các đối tượng trên bảng vẽ GeoGebra.
+        function clearGeoGebraCanvas() {
+            if (!ggbApi) return; // Nếu GeoGebra chưa sẵn sàng, thoát ra.
+            let objectNames = ggbApi.getAllObjectNames(); // Lấy tên tất cả các đối tượng.
+            
+            // Đảm bảo `objectNames` luôn là một mảng để có thể lặp qua.
+            if (typeof objectNames === 'string') {
+                objectNames = objectNames.split(',');
+            }
+            if (!Array.isArray(objectNames)) objectNames = [];
+            
+            // Lặp qua từng tên đối tượng và xóa nó.
+            objectNames.forEach(name => {
+                if (name && ggbApi.exists(name)) { // Kiểm tra xem đối tượng có thực sự tồn tại không.
+                    ggbApi.deleteObject(name);
+                }
+            });
+        }
+        
+        // --- Logic cho chức năng Vẽ bằng AI ---
+        aiDrawButton.addEventListener('click', async function() {
+            const userPrompt = aiPromptInput.value.trim(); // Lấy văn bản người dùng nhập và xóa khoảng trắng thừa.
+            
+            // Kiểm tra các điều kiện cần thiết.
+            if (!userPrompt) {
+                showModal("Vui lòng nhập mô tả hình học bạn muốn vẽ.");
+                return;
+            }
+            if (!ggbApi) {
+                showModal("Lỗi: GeoGebra API chưa sẵn sàng. Vui lòng đợi trong giây lát.");
+                return;
+            }
+            if (GEMINI_API_KEY === "") {
+                showModal("Lỗi: Vui lòng cung cấp API Key của Gemini trong mã nguồn (biến GEMINI_API_KEY).");
+                return;
+            }
+
+            // Vô hiệu hóa nút và đổi văn bản để người dùng biết AI đang xử lý.
+            aiDrawButton.disabled = true;
+            aiDrawButton.textContent = 'AI đang xử lý...';
+
+            try {
+                // Gọi hàm để giao tiếp với API của Gemini.
+                const commandsString = await callGeminiApiForDrawing(userPrompt);
+                
+                if (commandsString) {
+                    clearGeoGebraCanvas(); // Xóa hình cũ.
+                    // Tách chuỗi lệnh nhận được thành một mảng các lệnh.
+                    const commands = commandsString.split('\n').filter(cmd => cmd.trim() !== '');
+                    // Thực thi từng lệnh trong GeoGebra.
+                    commands.forEach(cmd => {
+                        console.log("Đang thực thi lệnh: ", cmd);
+                        ggbApi.evalCommand(cmd);
+                    });
+                } else {
+                    showModal("AI không thể tạo lệnh vẽ từ mô tả của bạn. Vui lòng thử lại với mô tả khác.");
+                }
+            } catch (error) {
+                console.error("Lỗi khi gọi API Gemini:", error);
+                showModal(`Đã xảy ra lỗi khi gọi AI:\n${error.message}`);
+            } finally {
+                // Dù thành công hay thất bại, kích hoạt lại nút bấm.
+                aiDrawButton.disabled = false;
+                aiDrawButton.textContent = '✨ AI Vẽ Hình';
+            }
+        });
+        
+        // Hàm `async` để gọi API Gemini và nhận về các lệnh vẽ.
+        async function callGeminiApiForDrawing(prompt) {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${GEMINI_API_KEY}`;
+
+            // 'systemPrompt' là chỉ dẫn vai trò và quy tắc cho AI.
+            const systemPrompt = `Bạn là một chuyên gia hình học không gian, nhiệm vụ là sinh ra lệnh GeoGebra 3D để vẽ hình.
+Bạn CHỈ được sử dụng những hàm sau đây, với đúng cú pháp:
+
+1. Tạo điểm & giao điểm
+- Point(x, y, z) → tạo điểm tại tọa độ (x, y, z)
+- Midpoint(A, B) → trung điểm của A và B
+- Intersect(object1, object2) → giao điểm của hai đối tượng
+
+2. Vẽ cạnh, đa giác
+- Segment(A, B) → đoạn thẳng nối A và B
+- Polygon(A, B, C, …) → đa giác với các đỉnh A, B, C, …
+
+3. Vẽ khối 3D
+- Cube(A, B, C) → hình lập phương xác định bởi 3 điểm không thẳng hàng
+- Cuboid(A, B, C, D) → hình hộp chữ nhật
+- Pyramid(Polygon, P) → hình chóp với đáy là Polygon và đỉnh P
+- Prism(Polygon, Point) → hình lăng trụ với đáy là Polygon và đỉnh kéo lên từ Point
+
+4. Đường thẳng & quan hệ đặc biệt
+- Line(A, B) → đường thẳng qua A và B
+- ParallelLine(A, line) → đường thẳng qua A và song song với line
+- PerpendicularLine(A, line) → đường thẳng qua A và vuông góc với line
+- PerpendicularPlane(A, line) → mặt phẳng qua A và vuông góc với line
+`;
+            // 'payload' là dữ liệu gửi đến API.
+            const payload = {
+                contents: [{
+                    parts: [{ text: `Tạo các lệnh GeoGebra cho yêu cầu sau: "${prompt}"` }]
+                }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            // Gửi yêu cầu đến API bằng `fetch`.
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            // Xử lý nếu có lỗi từ API.
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error.message || `Yêu cầu API thất bại với mã trạng thái ${response.status}`);
+            }
+
+            // Lấy kết quả trả về.
+            const result = await response.json();
+            if (result.candidates && result.candidates.length > 0) {
+                // Trả về phần văn bản chứa các lệnh vẽ.
+                return result.candidates[0].content.parts[0].text;
+            }
+            return null; // Trả về null nếu không có kết quả.
+        }
+
+        // --- Logic cho chức năng Phân tích Hình học bằng AI ---
+        analyzeButton.addEventListener('click', async function() {
+            const jsonData = jsonDataOutput.value;
+            
+            // Kiểm tra dữ liệu JSON có hợp lệ không.
+            if (!jsonData || jsonData.startsWith("Không") || jsonData.startsWith("Lỗi")) {
+                showModal("Không có dữ liệu JSON hợp lệ để phân tích.");
+                return;
+            }
+            if (GEMINI_API_KEY === "") {
+                showModal("Lỗi: Vui lòng cung cấp API Key của Gemini trong mã nguồn (biến GEMINI_API_KEY).");
+                return;
+            }
+
+            analyzeButton.disabled = true;
+            analyzeButton.textContent = 'AI đang phân tích...';
+
+            try {
+                // Gọi API Gemini để phân tích.
+                const analysisResult = await callGeminiForAnalysis(jsonData);
+                if (analysisResult) {
+                    // Hiển thị kết quả trong một modal lớn hơn.
+                    showModal(analysisResult, true);
+                } else {
+                    showModal("AI không thể phân tích hình học này. Vui lòng thử lại với một hình khác.");
+                }
+            } catch (error) {
+                console.error("Lỗi khi gọi API Gemini để phân tích:", error);
+                showModal(`Đã xảy ra lỗi khi gọi AI để phân tích:\n${error.message}`);
+            } finally {
+                analyzeButton.disabled = false;
+                analyzeButton.textContent = '✨ Phân Tích Hình Học';
+            }
+        });
+        
+        // Hàm `async` để gọi API Gemini và nhận về bài phân tích hình học.
+        async function callGeminiForAnalysis(jsonData) {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${GEMINI_API_KEY}`;
+            
+            // Chỉ dẫn vai trò cho AI.
+            const systemPrompt = `Bạn là một giáo viên dạy toán và hình học không gian giỏi. Nhiệm vụ của bạn là phân tích dữ liệu hình học dạng JSON được cung cấp và đưa ra một bài giải thích chi tiết, dễ hiểu. Dữ liệu JSON chứa danh sách các đối tượng hình học (điểm, đoạn thẳng, đa giác) được trích xuất từ GeoGebra. Dựa vào dữ liệu này, hãy:
+1.  **Nhận dạng và gọi tên** hình không gian được mô tả (ví dụ: "Hình chóp tứ giác đều S.ABCD", "Hình lập phương ABCD.A'B'C'D'").
+2.  **Liệt kê các thuộc tính cơ bản** của hình: số đỉnh, số cạnh, số mặt.
+3.  **Liệt kê các công thức toán học quan trọng** liên quan đến hình đó (ví dụ: công thức tính diện tích xung quanh, diện tích toàn phần, thể tích).
+4.  **Tạo ra một bài toán thực tế nhỏ** liên quan đến hình đã cho, sử dụng các tọa độ điểm nếu cần, và cung cấp lời giải chi tiết cho bài toán đó.
+5.  **Trình bày kết quả** dưới dạng văn bản có định dạng rõ ràng, sử dụng tiêu đề in đậm và xuống dòng để dễ đọc. Không sử dụng Markdown.`;
+
+            const payload = {
+                contents: [{
+                    parts: [{ text: `Dưới đây là dữ liệu JSON của một hình học. Hãy phân tích nó:\n\n${jsonData}` }]
+                }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error.message || `Yêu cầu API thất bại với mã trạng thái ${response.status}`);
+            }
+
+            const result = await response.json();
+            if (result.candidates && result.candidates.length > 0 && result.candidates[0].content.parts[0].text) {
+                return result.candidates[0].content.parts[0].text;
+            }
+            return null;
+        }
+
+        // --- Logic cho các nút vẽ thủ công và xuất dữ liệu ---
+        
+        // Khi nhấn nút 'Vẽ Hình Chóp Mẫu'.
+        drawPyramidButton.addEventListener('click', function() {
+            if (!ggbApi) {
+                showModal("Lỗi: GeoGebra API chưa sẵn sàng. Vui lòng đợi trong giây lát.");
+                return;
+            }
+            clearGeoGebraCanvas(); // Xóa hình cũ.
+            // Dùng API của GeoGebra để thực thi các lệnh vẽ hình chóp.
+            ggbApi.evalCommand('A = (1, 1, 0)');
+            ggbApi.evalCommand('B = (1, -1, 0)');
+            ggbApi.evalCommand('C = (-1, -1, 0)');
+            ggbApi.evalCommand('D = (-1, 1, 0)');
+            ggbApi.evalCommand('S = (0, 0, 3)');
+            ggbApi.evalCommand('hinhchop = Pyramid(A, B, C, D, S)');
+        });
+        
+        // Khi nhấn nút 'Xuất Dữ Liệu Hình Học'.
+        exportButton.addEventListener('click', function() {
+            if (!ggbApi) {
+                jsonDataOutput.value = "Lỗi: GeoGebra API chưa sẵn sàng.";
+                return;
+            }
+            jsonDataOutput.value = "Đang xử lý...";
+            try {
+                let objectNames = ggbApi.getAllObjectNames();
+                if (typeof objectNames === 'string') {
+                    objectNames = objectNames.split(',');
+                }
+                if (!Array.isArray(objectNames)) objectNames = [];
+                
+                // Lặp qua tên của từng đối tượng.
+                const exportedData = objectNames.map(name => {
+                    if (!name) return null;
+                    // Lấy thông tin chi tiết của đối tượng.
+                    const objInfo = {
+                        ten: name,
+                        loai: ggbApi.getObjectType(name),
+                        dinh_nghia: ggbApi.getDefinitionString(name), // Cách đối tượng được tạo ra.
+                        gia_tri: ggbApi.getValueString(name), // Giá trị của đối tượng (tọa độ, phương trình,...).
+                    };
+                    return objInfo;
+                }).filter(Boolean); // Loại bỏ các giá trị null.
+
+                if (exportedData.length > 0) {
+                    // Chuyển mảng đối tượng thành chuỗi JSON và hiển thị.
+                    // 'null, 2' giúp chuỗi JSON được định dạng đẹp, dễ đọc.
+                    jsonDataOutput.value = JSON.stringify(exportedData, null, 2);
+                    
+                    // Kích hoạt nút render và phân tích.
+                    renderButton.disabled = false;
+                    renderButton.classList.remove('bg-green-400', 'cursor-not-allowed');
+                    renderButton.classList.add('bg-green-600', 'hover:bg-green-700');
+                    analyzeButton.disabled = false;
+                    analyzeButton.classList.remove('bg-orange-400', 'cursor-not-allowed');
+                    analyzeButton.classList.add('bg-orange-500', 'hover:bg-orange-600');
+                } else {
+                    jsonDataOutput.value = "Không có đối tượng nào trên bảng vẽ để xuất dữ liệu.";
+                    // Vô hiệu hóa nút nếu klllhoigyiu                                                  
+                    renderButton.disabled = true;
+                    renderButton.classList.add('bg-green-400', 'cursor-not-allowed');
+                    renderButton.classList.remove('bg-green-600', 'hover:bg-green-700');
+                    analyzeButton.disabled = true;
+                    analyzeButton.classList.add('bg-orange-400', 'cursor-not-allowed');
+                    analyzeButton.classList.remove('bg-orange-500', 'hover:bg-orange-600');
+                }
+            } catch (error) {
+                jsonDataOutput.value = `Đã xảy ra lỗi: ${error.message}`;
+            }
+        });
+
+        // --- PHẦN 3: LOGIC HIỂN THỊ HÌNH HỌC BẰNG THREE.JS ---
+
+        // Khi nhấn nút 'Chuyển sang Three.js'.
+        renderButton.addEventListener('click', function() {
+            const jsonString = jsonDataOutput.value;
+            if (!jsonString || jsonString.startsWith("Không") || jsonString.startsWith("Lỗi")) {
+                showModal("Không có dữ liệu JSON hợp lệ để hiển thị.");
+                return;
+            }
+            try {
+                // Chuyển chuỗi JSON trở lại thành đối tượng JavaScript.
+                const data = JSON.parse(jsonString);
+                // Gọi hàm để bắt đầu quá trình vẽ 3D.
+                initThreeJS(data);
+            } catch (error) {
+                showModal(`Lỗi khi chuyển đổi dữ liệu:\n${error.message}`);
+            }
+        });
+
+        // Khi nhấn nút 'Bật/Tắt Trục Tọa Độ'.
+        toggleAxesButton.addEventListener('click', function() {
+            if (axesHelper) {
+                // Đảo ngược trạng thái hiển thị của trục tọa độ.
+                axesHelper.visible = !axesHelper.visible;
+            }
+        });
+        
+        // Hàm chính để khởi tạo môi trường Three.js.
+        function initThreeJS(data) {
+            const container = document.getElementById('threejs-canvas-container');
+            container.innerHTML = ''; // Xóa nội dung cũ (dòng chữ placeholder hoặc canvas cũ).
+
+            // 1. Tạo Scene (Sân khấu): Nơi chứa tất cả các đối tượng 3D.
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xf0f0f0); // Đặt màu nền xám nhạt.
+
+            // 2. Tạo Camera (Máy quay): Quyết định góc nhìn vào sân khấu.
+            camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(6, -6, 6); // Đặt vị trí ban đầu của camera.
+            
+            // QUAN TRỌNG: Thiết lập trục Z là trục "hướng lên".
+            // Mặc định Three.js dùng trục Y hướng lên, còn GeoGebra dùng trục Z.
+            // Việc này giúp đồng bộ hệ tọa độ, tránh hình bị xoay 90 độ.
+            camera.up.set(0, 0, 1);
+
+            // 3. Tạo Renderer (Người kết xuất): Vẽ scene từ góc nhìn của camera ra màn hình.
+            renderer = new THREE.WebGLRenderer({ antialias: true }); // 'antialias' giúp các cạnh mượt hơn.
+            renderer.setSize(container.clientWidth, container.clientHeight); // Đặt kích thước của canvas.
+            container.appendChild(renderer.domElement); // Thêm canvas vào trang web.
+
+            // 4. Tạo Controls (Bộ điều khiển): Cho phép tương tác với camera.
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true; // Tạo hiệu ứng mượt khi xoay.
+            controls.enablePan = false; // Tắt tính năng di chuyển camera (chỉ cho phép xoay và zoom).
+            controls.target.set(0, 0, 0); // Đảm bảo camera luôn xoay quanh gốc tọa độ O.
+
+            // 5. Thêm ánh sáng vào scene.
+            const ambientLight = new THREE.AmbientLight(0x404040, 3); // Ánh sáng môi trường, chiếu đều khắp nơi.
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1.5); // Ánh sáng có hướng, giống mặt trời.
+            directionalLight.position.set(5, 10, 7.5);
+            scene.add(directionalLight);
+
+            // 6. Thêm trục tọa độ để dễ quan sát.
+            axesHelper = new THREE.AxesHelper(5); // Dài 5 đơn vị.
+            scene.add(axesHelper);
+
+            // 7. Bắt đầu dựng hình từ dữ liệu JSON.
+            buildSceneFromData(data);
+            
+            // Kích hoạt nút bật/tắt trục tọa độ.
+            toggleAxesButton.disabled = false;
+            toggleAxesButton.classList.remove('bg-gray-400', 'cursor-not-allowed');
+            toggleAxesButton.classList.add('bg-purple-600', 'hover:bg-purple-700');
+            
+            // Xử lý khi cửa sổ trình duyệt thay đổi kích thước.
+            window.addEventListener('resize', onWindowResize, false);
+            
+            // Bắt đầu vòng lặp animation.
+            animate();
+        }
+        
+        // Hàm này phân loại và gọi các hàm vẽ tương ứng.
+        function buildSceneFromData(data) {
+            const pointsMap = new Map(); // Dùng Map để lưu trữ tọa độ các điểm, dễ dàng tra cứu.
+            drawPoints(data, pointsMap);
+            drawSegments(data, pointsMap); // đoạn thẳng
+            drawPolygons(data, pointsMap); // đa giác
+            drawSpheres(data, pointsMap); // cầu
+            drawCones(data, pointsMap);   // nón
+            drawCylinders(data, pointsMap); //  hình trụ
+        }
+
+        // Hàm vẽ các điểm.
+        function drawPoints(data, pointsMap) {
+            const pointsData = data.filter(obj => obj.loai === 'point'); // Lọc ra các đối tượng là điểm.
+            pointsData.forEach(point => {
+                // Dùng regular expression để trích xuất 3 số tọa độ (x, y, z) từ chuỗi giá trị.
+                const coordMatch = point.gia_tri.match(/\(\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*\)/);
+                if (coordMatch) {
+                    const x = parseFloat(coordMatch[1]);
+                    const y = parseFloat(coordMatch[2]);
+                    const z = parseFloat(coordMatch[3]);
+                    const vector = new THREE.Vector3(x, y, z); // Tạo vector 3D từ tọa độ.
+                    
+                    pointsMap.set(point.ten, vector); // Lưu điểm vào Map với key là tên điểm (ví dụ: 'A').
+                    
+                    // Tạo một hình cầu nhỏ để biểu diễn điểm.
+                    const pointGeometry = new THREE.SphereGeometry(0.04, 16, 16);
+                    const pointMaterial = new THREE.MeshStandardMaterial({ color: 0x1565C0, roughness: 0.5 });
+                    const pointMesh = new THREE.Mesh(pointGeometry, pointMaterial);
+                    pointMesh.position.copy(vector); // Đặt vị trí của hình cầu.
+                    scene.add(pointMesh); // Thêm điểm vào scene.
+                    
+                    createLabel(point.ten, vector); // Tạo nhãn tên cho điểm.
+                }
+            });
+        }
+        
+        // Hàm vẽ các đoạn thẳng.
+        function drawSegments(data, pointsMap) {
+            const segmentsData = data.filter(obj => obj.loai === 'segment');
+            segmentsData.forEach(segment => {
+                // Trích xuất tên hai điểm đầu mút từ chuỗi định nghĩa.
+                const pointsMatch = segment.dinh_nghia.match(/[[(]([^,]+),\s*([^\])]+)[)\]]/);
+                if (pointsMatch) {
+                    const startPointName = pointsMatch[1].trim();
+                    const endPointName = pointsMatch[2].trim();
+                    // Lấy tọa độ của hai điểm từ Map.
+                    if (pointsMap.has(startPointName) && pointsMap.has(endPointName)) {
+                        const startVec = pointsMap.get(startPointName);
+                        const endVec = pointsMap.get(endPointName);
+                        
+                        // Tạo vật liệu và hình học cho đường thẳng.
+                        const lineMaterial = new THREE.LineBasicMaterial({ color: 0x000000, linewidth: 2 });
+                        const pointsForLine = [startVec, endVec];
+                        const lineGeometry = new THREE.BufferGeometry().setFromPoints(pointsForLine);
+                        const line = new THREE.Line(lineGeometry, lineMaterial);
+                        scene.add(line);
+                    }
+                }
+            });
+        }
+        
+        // Hàm vẽ các mặt đa giác.
+        function drawPolygons(data, pointsMap) {
+            const polygonsData = data.filter(obj => obj.loai === 'polygon');
+            polygonsData.forEach(polygon => {
+                const pointsMatch = polygon.dinh_nghia.match(/\(([^)]+)\)/);
+                if (pointsMatch) {
+                    // Lấy danh sách tên các đỉnh.
+                    const pointNames = pointsMatch[1].split(',').map(name => name.trim());
+                    // Lấy tọa độ các đỉnh từ Map.
+                    const polygonVertices = pointNames.map(name => pointsMap.get(name)).filter(Boolean);
+                    if (polygonVertices.length >= 3) {
+                        // Tạo hình học từ các đỉnh.
+                        const polygonGeometry = new THREE.BufferGeometry().setFromPoints(polygonVertices);
+                        
+                        // Tạo chỉ số (indices) để Three.js biết cách nối các đỉnh thành hình tam giác.
+                        const indices = [];
+                        for (let i = 1; i < polygonVertices.length - 1; i++) {
+                            indices.push(0, i, i + 1);
+                        }
+                        polygonGeometry.setIndex(indices);
+                        polygonGeometry.computeVertexNormals(); // Tính toán pháp tuyến để đổ bóng chính xác.
+                        
+                        // Tạo vật liệu trong suốt.
+                        const polygonMaterial = new THREE.MeshStandardMaterial({
+                            color: 0x009688,
+                            opacity: 0.5,
+                            transparent: true,
+                            side: THREE.DoubleSide, // Hiển thị cả hai mặt của đa giác.
+                            roughness: 0.7
+                        });
+                        const polygonMesh = new THREE.Mesh(polygonGeometry, polygonMaterial);
+                        scene.add(polygonMesh);
+                    }
+                }
+            });
+        }
+
+        // Các hàm vẽ hình cầu, nón, trụ (tương tự như trên).
+        function drawSpheres(data, pointsMap) {
+            const spheresData = data.filter(obj => obj.loai === 'sphere');
+            spheresData.forEach(sphere => {
+                const definitionMatch = sphere.dinh_nghia.match(/qua (.+) với tâm (.+)/);
+                if (definitionMatch) {
+                    const pointOnSurfaceName = definitionMatch[1].trim();
+                    const centerPointName = definitionMatch[2].trim();
+                    if (pointsMap.has(pointOnSurfaceName) && pointsMap.has(centerPointName)) {
+                        const centerVec = pointsMap.get(centerPointName);
+                        const pointOnSurfaceVec = pointsMap.get(pointOnSurfaceName);
+                        const radius = centerVec.distanceTo(pointOnSurfaceVec);
+                        const sphereGeometry = new THREE.SphereGeometry(radius, 32, 32);
+                        const sphereMaterial = new THREE.MeshStandardMaterial({ color: 0xe67e22, opacity: 0.6, transparent: true, side: THREE.DoubleSide });
+                        const sphereMesh = new THREE.Mesh(sphereGeometry, sphereMaterial);
+                        sphereMesh.position.copy(centerVec);
+                        scene.add(sphereMesh);
+                    }
+                }
+            });
+        }
+
+        function drawCones(data, pointsMap) {
+            const conesData = data.filter(obj => obj.loai === 'cone');
+            conesData.forEach(cone => {
+                const definitionMatch = cone.dinh_nghia.match(/HìnhNón\((.+),\s*(.+),\s*([\d.]+)\)/);
+                if (definitionMatch) {
+                    const baseCenterName = definitionMatch[1].trim();
+                    const apexName = definitionMatch[2].trim();
+                    const radius = parseFloat(definitionMatch[3]);
+                    if (pointsMap.has(baseCenterName) && pointsMap.has(apexName)) {
+                        const baseVec = pointsMap.get(baseCenterName);
+                        const apexVec = pointsMap.get(apexName);
+                        const height = baseVec.distanceTo(apexVec);
+
+                        const coneGeometry = new THREE.ConeGeometry(radius, height, 32);
+                        const coneMaterial = new THREE.MeshStandardMaterial({ color: 0x3498db, opacity: 0.6, transparent: true, side: THREE.DoubleSide });
+                        const coneMesh = new THREE.Mesh(coneGeometry, coneMaterial);
+                        
+                        // Xoay hình nón để nó hướng từ tâm đáy đến đỉnh.
+                        const direction = new THREE.Vector3().subVectors(apexVec, baseVec).normalize();
+                        const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+                        coneMesh.quaternion.copy(quaternion);
+                        
+                        // Đặt vị trí của hình nón ở trung điểm của trục.
+                        const midPoint = new THREE.Vector3().addVectors(baseVec, apexVec).multiplyScalar(0.5);
+                        coneMesh.position.copy(midPoint);
+                        scene.add(coneMesh);
+                    }
+                }
+            });
+        }
+
+        function drawCylinders(data, pointsMap) {
+            const cylindersData = data.filter(obj => obj.loai === 'cylinder');
+            cylindersData.forEach(cylinder => {
+                const definitionMatch = cylinder.dinh_nghia.match(/HìnhTrụ\((.+),\s*(.+),\s*([\d.]+)\)/);
+                if (definitionMatch) {
+                    const base1Name = definitionMatch[1].trim();
+                    const base2Name = definitionMatch[2].trim();
+                    const radius = parseFloat(definitionMatch[3]);
+                    if (pointsMap.has(base1Name) && pointsMap.has(base2Name)) {
+                        const base1Vec = pointsMap.get(base1Name);
+                        const base2Vec = pointsMap.get(base2Name);
+                        const height = base1Vec.distanceTo(base2Vec);
+
+                        const cylinderGeometry = new THREE.CylinderGeometry(radius, radius, height, 32);
+                        const cylinderMaterial = new THREE.MeshStandardMaterial({ color: 0x9b59b6, opacity: 0.6, transparent: true, side: THREE.DoubleSide });
+                        const cylinderMesh = new THREE.Mesh(cylinderGeometry, cylinderMaterial);
+
+                        const direction = new THREE.Vector3().subVectors(base2Vec, base1Vec).normalize();
+                        const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+                        cylinderMesh.quaternion.copy(quaternion);
+
+                        const midPoint = new THREE.Vector3().addVectors(base1Vec, base2Vec).multiplyScalar(0.5);
+                        cylinderMesh.position.copy(midPoint);
+                        scene.add(cylinderMesh);
+                    }
+                }
+            });
+        }
+        
+        // Hàm tạo một thẻ div HTML để làm nhãn tên điểm.
+        function createLabel(text, position) {
+            const container = document.getElementById('threejs-canvas-container');
+            const div = document.createElement('div');
+            div.className = 'threejs-label';
+            div.textContent = text;
+            // Lưu vị trí 3D của điểm vào thuộc tính data của thẻ div.
+            div.dataset.position = JSON.stringify(position.toArray());
+            container.appendChild(div);
+        }
+
+        // Hàm cập nhật vị trí các nhãn trên màn hình 2D.
+        function updateLabels() {
+            const container = document.getElementById('threejs-canvas-container');
+            if (!container || !camera) return;
+            const labels = container.getElementsByClassName('threejs-label');
+            for (let label of labels) {
+                // Lấy lại vị trí 3D đã lưu.
+                const position = new THREE.Vector3().fromArray(JSON.parse(label.dataset.position));
+                // Chiếu vị trí 3D đó lên màn hình 2D của camera.
+                const vector = position.clone().project(camera);
+
+                // Nếu điểm nằm phía sau camera, ẩn nhãn đi.
+                if (vector.z > 1) {
+                    label.style.display = 'none';
+                    continue;
+                }
+                
+                label.style.display = 'block';
+                // Chuyển đổi tọa độ chiếu (-1 đến 1) thành tọa độ pixel trên màn hình.
+                const x = (vector.x * 0.5 + 0.5) * container.clientWidth;
+                const y = (vector.y * -0.5 + 0.5) * container.clientHeight;
+                
+                // Cập nhật vị trí left/top cho thẻ div.
+                label.style.left = `${x}px`;
+                label.style.top = `${y}px`;
+            }
+        }
+
+        // Hàm được gọi khi kích thước cửa sổ thay đổi để cập nhật lại canvas.
+        function onWindowResize() {
+            const container = document.getElementById('threejs-canvas-container');
+            if (camera && renderer && container) {
+                camera.aspect = container.clientWidth / container.clientHeight; // Cập nhật tỉ lệ khung hình.
+                camera.updateProjectionMatrix(); // Cần gọi sau khi thay đổi camera.
+                renderer.setSize(container.clientWidth, container.clientHeight); // Cập nhật kích thước renderer.
+            }
+        }
+
+        // Vòng lặp animation, được gọi liên tục (khoảng 60 lần/giây).
+        function animate() {
+            requestAnimationFrame(animate); // Yêu cầu trình duyệt gọi lại hàm animate ở khung hình tiếp theo.
+            if (controls) controls.update(); // Cập nhật controls (cần cho hiệu ứng damping).
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera); // Vẽ lại scene.
+                updateLabels(); // Cập nhật lại vị trí các nhãn.
+            }
+        }
+        
+        // Hàm tiện ích để hiển thị một cửa sổ thông báo (modal).
+        function showModal(message, isLargeContent = false) {
+            // Xóa modal cũ nếu có.
+            let existingModal = document.getElementById('custom-modal');
+            if (existingModal) existingModal.remove();
+
+            const modal = document.createElement('div');
+            modal.id = 'custom-modal';
+
+            // Thay đổi kích thước modal nếu nội dung lớn.
+            const sizeClass = isLargeContent ? 'w-11/12 md:w-2/3 lg:w-1/2' : 'max-w-md';
+            // Thay thế các ký tự đặc biệt để hiển thị đúng trong HTML.
+            const finalMessage = message.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>');
+
+            modal.className = `fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white text-gray-800 p-6 rounded-lg shadow-xl z-50 border border-gray-200 ${sizeClass}`;
+            
+            modal.innerHTML = `
+                <div class="max-h-[70vh] overflow-y-auto pr-4 text-left">
+                    ${finalMessage}
+                </div>
+                <div class="mt-6 text-right">
+                    <button id="modal-close-btn" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Đóng</button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            document.getElementById('modal-close-btn').onclick = () => modal.remove();
+        }
+    </script>
+</body>
+</html>
